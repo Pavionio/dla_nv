@@ -12,6 +12,29 @@ from src.utils.init_utils import set_random_seed, setup_saving_and_logging
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
+class TrainingPair:
+    def __init__(self, generator, discriminator):
+        self.generator = generator
+        self.discriminator = discriminator
+
+    def state_dict(self):
+        return {
+            "generator": self.generator.state_dict(),
+            "discriminator": self.discriminator.state_dict(),
+        }
+
+    def load_state_dict(self, state):
+        self.generator.load_state_dict(state["generator"])
+        self.discriminator.load_state_dict(state["discriminator"])
+
+    def step(self):
+        self.generator.step()
+        self.discriminator.step()
+
+    def get_last_lr(self):
+        return self.generator.get_last_lr()
+
+
 @hydra.main(version_base=None, config_path="src/configs", config_name="baseline")
 def main(config):
     """
@@ -33,15 +56,14 @@ def main(config):
     else:
         device = config.trainer.device
 
-    # setup text_encoder
-    text_encoder = instantiate(config.text_encoder)
-
     # setup data_loader instances
     # batch_transforms should be put on device
-    dataloaders, batch_transforms = get_dataloaders(config, text_encoder, device)
+    dataloaders, batch_transforms = get_dataloaders(config, device)
 
     # build model architecture, then print to console
-    model = instantiate(config.model, n_tokens=len(text_encoder)).to(device)
+    model = torch.nn.ModuleDict(
+        {name: instantiate(model_config) for name, model_config in config.model.items()}
+    ).to(device)
     logger.info(model)
 
     # get function handles of loss and metrics
@@ -50,15 +72,23 @@ def main(config):
     metrics = {"train": [], "inference": []}
     for metric_type in ["train", "inference"]:
         for metric_config in config.metrics.get(metric_type, []):
-            # use text_encoder in metrics
-            metrics[metric_type].append(
-                instantiate(metric_config, text_encoder=text_encoder)
-            )
+            metrics[metric_type].append(instantiate(metric_config))
 
     # build optimizer, learning rate scheduler
-    trainable_params = filter(lambda p: p.requires_grad, model.parameters())
-    optimizer = instantiate(config.optimizer, params=trainable_params)
-    lr_scheduler = instantiate(config.lr_scheduler, optimizer=optimizer)
+    optimizer = TrainingPair(
+        instantiate(config.optimizer, params=model["generator"].parameters()),
+        instantiate(
+            config.optimizer,
+            params=list(model["mpd"].parameters()) + list(model["msd"].parameters()),
+        ),
+    )
+    lr_scheduler = TrainingPair(
+        instantiate(config.lr_scheduler, optimizer=optimizer.generator),
+        instantiate(config.lr_scheduler, optimizer=optimizer.discriminator),
+    )
+    mel_transform = instantiate(
+        config.transforms.instance_transforms.train.get_spectrogram
+    ).to(device)
 
     # epoch_len = number of iterations for iteration-based training
     # epoch_len = None or len(dataloader) for epoch-based training
@@ -70,7 +100,7 @@ def main(config):
         metrics=metrics,
         optimizer=optimizer,
         lr_scheduler=lr_scheduler,
-        text_encoder=text_encoder,
+        mel_transform=mel_transform,
         config=config,
         device=device,
         dataloaders=dataloaders,
