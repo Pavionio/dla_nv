@@ -54,7 +54,7 @@ class Trainer(BaseTrainer):
             self.optimizer.discriminator.zero_grad()
             self._clip_grad_norm()
             self.optimizer.generator.step()
-            if self.lr_scheduler is not None:
+            if self.lr_scheduler is not None and self.lr_scheduler_step == "batch":
                 self.lr_scheduler.step()
 
         batch.update(losses)

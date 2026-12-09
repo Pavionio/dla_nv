@@ -59,6 +59,9 @@ class BaseTrainer:
 
         self.config = config
         self.cfg_trainer = self.config.trainer
+        self.lr_scheduler_step = self.cfg_trainer.get("lr_scheduler_step", "batch")
+        if self.lr_scheduler_step not in ("batch", "epoch"):
+            raise ValueError("trainer.lr_scheduler_step must be 'batch' or 'epoch'")
 
         self.device = device
         self.skip_oom = skip_oom
@@ -239,6 +242,9 @@ class BaseTrainer:
                 self.train_metrics.reset()
             if batch_idx + 1 >= self.epoch_len:
                 break
+
+        if self.lr_scheduler is not None and self.lr_scheduler_step == "epoch":
+            self.lr_scheduler.step()
 
         logs = last_train_metrics
 
