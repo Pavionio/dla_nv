@@ -6,8 +6,6 @@ import torch
 import torchaudio
 from torch.utils.data import Dataset
 
-from src.text_encoder import CTCTextEncoder
-
 logger = logging.getLogger(__name__)
 
 
@@ -23,45 +21,43 @@ class BaseDataset(Dataset):
     def __init__(
         self,
         index,
-        text_encoder=None,
         target_sr=16000,
         limit=None,
         max_audio_length=None,
-        max_text_length=None,
         shuffle_index=False,
         instance_transforms=None,
+        text_only=False,
+        segment_length=None,
     ):
         """
         Args:
             index (list[dict]): list, containing dict for each element of
                 the dataset. The dict has required metadata information,
                 such as label and object path.
-            text_encoder (CTCTextEncoder): text encoder.
             target_sr (int): supported sample rate.
             limit (int | None): if not None, limit the total number of elements
                 in the dataset to 'limit' elements.
             max_audio_length (int): maximum allowed audio length.
-            max_test_length (int): maximum allowed text length.
             shuffle_index (bool): if True, shuffle the index. Uses python
                 random package with seed 42.
             instance_transforms (dict[Callable] | None): transforms that
                 should be applied on the instance. Depend on the
                 tensor name.
+            segment_length (int | None): audio segment length in samples.
         """
-        self._assert_index_is_valid(index)
+        self.text_only = text_only
+        if not text_only:
+            self._assert_index_is_valid(index)
 
-        index = self._filter_records_from_dataset(
-            index, max_audio_length, max_text_length
-        )
+        index = self._filter_records_from_dataset(index, max_audio_length)
         index = self._shuffle_and_limit_index(index, limit, shuffle_index)
-        if not shuffle_index:
+        if not shuffle_index and not text_only:
             index = self._sort_index(index)
 
         self._index: list[dict] = index
-
-        self.text_encoder = text_encoder
         self.target_sr = target_sr
         self.instance_transforms = instance_transforms
+        self.segment_length = segment_length
 
     def __getitem__(self, ind):
         """
@@ -79,18 +75,24 @@ class BaseDataset(Dataset):
                 (a single dataset element).
         """
         data_dict = self._index[ind]
+        if self.text_only:
+            return dict(data_dict)
         audio_path = data_dict["path"]
         audio = self.load_audio(audio_path)
+        if self.segment_length is not None:
+            length = audio.shape[-1]
+            if length < self.segment_length:
+                audio = torch.nn.functional.pad(
+                    audio, (0, self.segment_length - length)
+                )
+            elif length > self.segment_length:
+                start = random.randint(0, length - self.segment_length)
+                audio = audio[..., start : start + self.segment_length]
         text = data_dict["text"]
-        text_encoded = self.text_encoder.encode(text)
-
-        spectrogram = self.get_spectrogram(audio)
-
         instance_data = {
             "audio": audio,
-            "spectrogram": spectrogram,
+            "spectrogram": self.get_spectrogram(audio),
             "text": text,
-            "text_encoded": text_encoded,
             "audio_path": audio_path,
         }
 
@@ -154,18 +156,16 @@ class BaseDataset(Dataset):
     def _filter_records_from_dataset(
         index: list,
         max_audio_length,
-        max_text_length,
     ) -> list:
         """
         Filter some of the elements from the dataset depending on
-        the desired max_test_length or max_audio_length.
+        the desired max_audio_length.
 
         Args:
             index (list[dict]): list, containing dict for each element of
                 the dataset. The dict has required metadata information,
                 such as label and object path.
             max_audio_length (int): maximum allowed audio length.
-            max_test_length (int): maximum allowed text length.
         Returns:
             index (list[dict]): list, containing dict for each element of
                 the dataset that satisfied the condition. The dict has
@@ -178,35 +178,19 @@ class BaseDataset(Dataset):
             )
             _total = exceeds_audio_length.sum()
             logger.info(
-                f"{_total} ({_total / initial_size:.1%}) records are longer then "
+                f"{_total} ({_total / initial_size: .1%}) records are longer then "
                 f"{max_audio_length} seconds. Excluding them."
             )
         else:
             exceeds_audio_length = False
 
-        initial_size = len(index)
-        if max_text_length is not None:
-            exceeds_text_length = (
-                np.array(
-                    [len(CTCTextEncoder.normalize_text(el["text"])) for el in index]
-                )
-                >= max_text_length
-            )
-            _total = exceeds_text_length.sum()
-            logger.info(
-                f"{_total} ({_total / initial_size:.1%}) records are longer then "
-                f"{max_text_length} characters. Excluding them."
-            )
-        else:
-            exceeds_text_length = False
-
-        records_to_filter = exceeds_text_length | exceeds_audio_length
+        records_to_filter = exceeds_audio_length
 
         if records_to_filter is not False and records_to_filter.any():
             _total = records_to_filter.sum()
             index = [el for el, exclude in zip(index, records_to_filter) if not exclude]
             logger.info(
-                f"Filtered {_total} ({_total / initial_size:.1%}) records  from dataset"
+                f"Filtered {_total} ({_total / initial_size: .1%}) records from dataset"
             )
 
         return index

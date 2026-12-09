@@ -1,12 +1,14 @@
 train:
-  _target_: src.datasets.LibrispeechDataset
-  part: "train-clean-100"
+  _target_: src.datasets.LJSpeechDataset
+  part: "train"
+  val_size: 100
+  target_sr: 22050
+  segment_length: 8192
   instance_transforms: ${transforms.instance_transforms.train}
 val:
-  _target_: src.datasets.LibrispeechDataset
-  part: "dev-clean"
-  instance_transforms: ${transforms.instance_transforms.inference}
-test:
-  _target_: src.datasets.LibrispeechDataset
-  part: "test-clean"
+  _target_: src.datasets.LJSpeechDataset
+  part: "val"
+  val_size: 100
+  target_sr: 22050
+  segment_length: null
   instance_transforms: ${transforms.instance_transforms.inference}
