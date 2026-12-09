@@ -1,3 +1,6 @@
-_target_: src.model.BaselineModel
-n_feats: 128
-fc_hidden: 512
+generator:
+  _target_: src.model.Generator
+mpd:
+  _target_: src.model.MPD
+msd:
+  _target_: src.model.MSD
