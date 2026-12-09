@@ -10,6 +10,7 @@ tqdm
 matplotlib
 pandas
 comet_ml
+python-dotenv
 hydra-core
 
 black

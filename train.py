@@ -2,13 +2,16 @@ import warnings
 
 import hydra
 import torch
+from dotenv import load_dotenv
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from src.datasets.data_utils import get_dataloaders
 from src.trainer import Trainer
 from src.utils.init_utils import set_random_seed, setup_saving_and_logging
+from src.utils.io_utils import ROOT_PATH
 
+load_dotenv(ROOT_PATH / ".env")
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
