@@ -1,0 +1,7 @@
+generator:
+  _target_: src.model.Generator
+  channels: 512
+mpd:
+  _target_: src.model.MPD
+msd:
+  _target_: src.model.MSD
