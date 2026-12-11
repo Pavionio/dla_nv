@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--device", default="auto")
     parser.add_argument("--utmos-checkpoint", type=Path)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--no-comet", action="store_true")
     args = parser.parse_args()
 
     transform = MelSpectrogram(MelSpectrogramConfig()).eval()
@@ -247,6 +248,10 @@ def main():
     )
     if selected_ids:
         examples_table.to_csv(output_dir / "examples.csv", index=False)
+
+    if args.no_comet:
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return
 
     load_dotenv(ROOT_PATH / ".env")
     experiment = comet_ml.Experiment()
