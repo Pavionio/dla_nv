@@ -1,5 +1,5 @@
-torch==2.14.1+cu132
-torchvision==0.29.1+cu132
+torch==2.14.1
+torchvision==0.29.1
 torchaudio==2.11.0
 librosa==1.0.1
 soundfile==0.14.0
