@@ -1,3 +1,4 @@
+import gc
 from abc import abstractmethod
 
 import torch
@@ -252,6 +253,12 @@ class BaseTrainer:
         for part, dataloader in self.evaluation_dataloaders.items():
             val_logs = self._evaluation_epoch(epoch, part, dataloader)
             logs.update(**{f"{part}_{name}": value for name, value in val_logs.items()})
+
+        del batch
+        gc.collect()
+        if torch.device(self.device).type == "cuda":
+            with torch.cuda.device(self.device):
+                torch.cuda.empty_cache()
 
         return logs
 

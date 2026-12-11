@@ -1,13 +1,17 @@
 import warnings
+from pathlib import Path
 
 import hydra
 import torch
-from hydra.utils import instantiate
+from hydra.utils import instantiate, to_absolute_path
+from torch.utils.data import DataLoader
 
-from src.datasets.data_utils import get_dataloaders
+from src.datasets import MelDirDataset
+from src.datasets.audio_custom_dir_dataset import AudioCustomDirDataset
+from src.datasets.collate import collate_fn
 from src.trainer import Inferencer
+from src.transforms.spectrogram import MelSpectrogram, MelSpectrogramConfig
 from src.utils.init_utils import set_random_seed
-from src.utils.io_utils import ROOT_PATH
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -29,35 +33,47 @@ def main(config):
     else:
         device = config.inferencer.device
 
-    # setup text_encoder
-    text_encoder = instantiate(config.text_encoder)
-
     # setup data_loader instances
     # batch_transforms should be put on device
-    dataloaders, batch_transforms = get_dataloaders(config, device)
+    if config.inferencer.audio_dir is not None:
+        mel_config = MelSpectrogramConfig()
+        dataset = AudioCustomDirDataset(
+            audio_dir=to_absolute_path(config.inferencer.audio_dir),
+            target_sr=mel_config.sr,
+            instance_transforms={"get_spectrogram": MelSpectrogram(mel_config)},
+        )
+        dataloader = DataLoader(dataset, batch_size=1, collate_fn=collate_fn)
+    else:
+        dataset = MelDirDataset(to_absolute_path(config.inferencer.mel_dir))
+        dataloader = DataLoader(dataset, batch_size=1)
+
+    dataloaders = {"inference": dataloader}
+    batch_transforms = {}
 
     # build model architecture, then print to console
-    model = instantiate(config.model, n_tokens=len(text_encoder)).to(device)
+    model = instantiate(config.model.generator).to(device)
     print(model)
 
     # get metrics
     metrics = {"inference": []}
     for metric_config in config.metrics.get("inference", []):
-        # use text_encoder in metrics
-        metrics["inference"].append(
-            instantiate(metric_config, text_encoder=text_encoder)
-        )
+        metrics["inference"].append(instantiate(metric_config))
 
     # save_path for model predictions
-    save_path = ROOT_PATH / "data" / "saved" / config.inferencer.save_path
+    save_path = Path(to_absolute_path(config.inferencer.output_dir))
     save_path.mkdir(exist_ok=True, parents=True)
 
+    config.inferencer.from_pretrained = to_absolute_path(
+        config.inferencer.from_pretrained
+    )
+    config.inferencer.output_mel_dir = to_absolute_path(
+        config.inferencer.output_mel_dir
+    )
     inferencer = Inferencer(
         model=model,
         config=config,
         device=device,
         dataloaders=dataloaders,
-        text_encoder=text_encoder,
         batch_transforms=batch_transforms,
         save_path=save_path,
         metrics=metrics,

@@ -1,0 +1,10 @@
+defaults:
+  - inference
+  - _self_
+
+synthesizer:
+  text: null
+  text_dir: null
+  acoustic_model: speechbrain/tts-tacotron2-ljspeech
+  model_dir: saved/tacotron2
+  max_decoder_steps: 4000

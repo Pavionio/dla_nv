@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
 import torch
 from tqdm.auto import tqdm
 
@@ -20,7 +24,6 @@ class Inferencer(BaseTrainer):
         config,
         device,
         dataloaders,
-        text_encoder,
         save_path,
         metrics=None,
         batch_transforms=None,
@@ -35,7 +38,6 @@ class Inferencer(BaseTrainer):
             device (str): device for tensors and model.
             dataloaders (dict[DataLoader]): dataloaders for different
                 sets of data.
-            text_encoder (CTCTextEncoder): text encoder.
             save_path (str): path to save model predictions and other
                 information.
             metrics (dict): dict with the definition of metrics for
@@ -60,8 +62,6 @@ class Inferencer(BaseTrainer):
 
         self.model = model
         self.batch_transforms = batch_transforms
-
-        self.text_encoder = text_encoder
 
         # define dataloaders
         self.evaluation_dataloaders = {k: v for k, v in dataloaders.items()}
@@ -120,43 +120,32 @@ class Inferencer(BaseTrainer):
                 the dataloader (possibly transformed via batch transform)
                 and model outputs.
         """
-        # TODO change inference logic so it suits ASR assignment
-        # and task pipeline
-
-        batch = self.move_batch_to_device(batch)
-        batch = self.transform_batch(batch)  # transform batch on device -- faster
-
-        outputs = self.model(**batch)
-        batch.update(outputs)
+        batch["spectrogram"] = batch["spectrogram"].to(self.device)
+        batch = self.transform_batch(batch)
+        batch["fake_audio"] = self.model(batch["spectrogram"]).squeeze(1)
+        if "audio" in batch:
+            batch["fake_audio"] = batch["fake_audio"][..., : batch["audio"].size(-1)]
 
         if metrics is not None:
             for met in self.metrics["inference"]:
                 metrics.update(met.name, met(**batch))
 
-        # Some saving logic. This is an example
-        # Use if you need to save predictions on disk
+        if self.save_path is None:
+            return batch
 
-        batch_size = batch["logits"].shape[0]
-        current_id = batch_idx * batch_size
+        for i, path in enumerate(batch["audio_path"]):
+            file_id = Path(path).stem
+            audio_path = self.save_path / part / f"{file_id}.wav"
+            mel_path = Path(self.cfg_trainer.output_mel_dir) / f"{file_id}.npy"
 
-        for i in range(batch_size):
-            # clone because of
-            # https://github.com/pytorch/pytorch/issues/1995
-            logits = batch["logits"][i].clone()
-            label = batch["labels"][i].clone()
-            pred_label = logits.argmax(dim=-1)
-
-            output_id = current_id + i
-
-            output = {
-                "pred_label": pred_label,
-                "label": label,
-            }
-
-            if self.save_path is not None:
-                # you can use safetensors or other lib here
-                torch.save(output, self.save_path / part / f"output_{output_id}.pth")
-
+            if "audio" in batch:
+                mel_path.parent.mkdir(parents=True, exist_ok=True)
+                np.save(mel_path, batch["spectrogram"][i].cpu().numpy())
+            sf.write(
+                audio_path,
+                batch["fake_audio"][i].cpu().numpy(),
+                self.cfg_trainer.sample_rate,
+            )
         return batch
 
     def _inference_part(self, part, dataloader):

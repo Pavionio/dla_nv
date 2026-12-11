@@ -1,2 +1,4 @@
+from src.datasets.audio_custom_dir_dataset import AudioCustomDirDataset
 from src.datasets.custom_dir_dataset import CustomDirDataset
 from src.datasets.ljspeech_dataset import LJSpeechDataset
+from src.datasets.mel_dir_dataset import MelDirDataset

@@ -1,13 +1,15 @@
 defaults:
-  - model: baseline
+  - model: v1
   - metrics: example
-  - datasets: example_eval # we do not want to run inference on training data
-  - dataloader: example
-  - transforms: example
   - _self_
+
 inferencer:
-  device_tensors: ["data_object", "labels"] # which tensors should be on device (ex. GPU)
-  device: auto # device name or "auto"
-  save_path: "example" # any name here, can be a dataset name
   seed: 1
-  from_pretrained: "saved/model_best.pth" # path to the pretrained model
+  from_pretrained: ???
+  mel_dir: null
+  audio_dir: null
+  output_mel_dir: saved/inference_mels
+  output_dir: saved/inference
+  device: auto
+  sample_rate: 22050
+  overwrite: false
